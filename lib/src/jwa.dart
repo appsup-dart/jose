@@ -109,19 +109,19 @@ class JsonWebAlgorithm {
   static const rs512 =
       JsonWebAlgorithm('RS512', type: 'RSA', use: 'sig', minKeyBitLength: 2048);
 
-  /// ECDSA using P-256 and SHA-256
+  /// ECDSA with a P-256 curve
   static const es256 =
       JsonWebAlgorithm('ES256', type: 'EC', use: 'sig', curve: 'P-256');
 
-  /// ECDSA using P-384 and SHA-384
+  /// ECDSA with a P-384 curve
   static const es384 =
       JsonWebAlgorithm('ES384', type: 'EC', use: 'sig', curve: 'P-384');
 
-  /// ECDSA using P-521 and SHA-512
+  /// ECDSA with a P-521 curve
   static const es512 =
       JsonWebAlgorithm('ES512', type: 'EC', use: 'sig', curve: 'P-521');
 
-  /// ECDSA using P-256 and SHA-256
+  /// ECDSA with a secp256k1 curve
   static const es256k =
       JsonWebAlgorithm('ES256K', type: 'EC', use: 'sig', curve: 'P-256K');
 
