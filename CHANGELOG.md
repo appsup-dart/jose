@@ -1,3 +1,8 @@
+## 0.3.5+2
+
+ - **FIX**: ArgumentError.value should have both a name and message set. ([e6f71a32](https://github.com/appsup-dart/jose/commit/e6f71a322bddd61df2b6802a81e945682512aba7))
+ - **DOCS**: fix ECDSA algorithm descriptions. ([7d65681b](https://github.com/appsup-dart/jose/commit/7d65681b17cca1e265642ef3cd8aa3fe8afab113))
+
 ## 0.3.5+1
 
  - **FIX**: try all keys when kid is absent. ([8fd48600](https://github.com/appsup-dart/jose/commit/8fd486004f267bd728372f2dc549c87ffb27fd19))
