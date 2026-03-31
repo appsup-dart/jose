@@ -38,15 +38,17 @@ class JsonObject {
       other is JsonObject &&
       toBase64EncodedString() == other.toBase64EncodedString();
 
-  static dynamic _clone(dynamic v) {
-    if (v is Map) {
+  static dynamic _clone(dynamic json) {
+    if (json is Map) {
       return Map<String, dynamic>.unmodifiable(
           Map<String, dynamic>.fromIterables(
-              v.keys as Iterable<String>, v.values.map(_clone)));
+              json.keys as Iterable<String>, json.values.map(_clone)));
     }
-    if (v is List) return List.unmodifiable(v.map(_clone));
-    if (v == null || v is num || v is bool || v is String) return v;
-    throw ArgumentError.value(v, 'Not a json value');
+    if (json is List) return List.unmodifiable(json.map(_clone));
+    if (json == null || json is num || json is bool || json is String) {
+      return json;
+    }
+    throw ArgumentError.value(json, 'json', 'Not a json value');
   }
 
   /// Returns the bytes representing the encoded JSON
