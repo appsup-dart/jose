@@ -197,12 +197,21 @@ abstract class JoseObject {
   /// This method will fail if none of the signatures or recipients use one of
   /// the algorithms listed in [allowedAlgorithms] for signing the payload or
   /// wrapping the key. By default, all algorithms are allowed except `none`.
+  ///
+  /// Signatures and recipients with a `crit` header parameter are skipped, as
+  /// no critical extensions are supported.
   Future<JosePayload> getPayload(
     JsonWebKeyStore keyStore, {
     List<String>? allowedAlgorithms,
   }) async {
     for (var r in recipients) {
       var header = _headerFor(r);
+
+      // no extensions are supported, so anything listed as critical is not
+      // understood and must be rejected (RFC 7515 section 4.1.11)
+      if (header.toJson().containsKey('crit')) {
+        continue;
+      }
 
       if (allowedAlgorithms != null &&
           !allowedAlgorithms.contains(header.algorithm)) {

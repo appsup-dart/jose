@@ -217,6 +217,22 @@ void main() {
               .stringContent,
           payload);
     });
+
+    test('Rejects unsupported critical header parameters', () async {
+      var builder = JsonWebSignatureBuilder()
+        ..content = 'I am disguised'
+        ..setProtectedHeader('crit', ['urn:example:ext'])
+        ..setProtectedHeader('urn:example:ext', true);
+
+      var key = JsonWebKey.generate('HS256');
+      var keyStore = JsonWebKeyStore()..addKey(key);
+
+      builder.addRecipient(key, algorithm: 'HS256');
+      var jws = JsonWebSignature.fromCompactSerialization(
+          builder.build().toCompactSerialization());
+
+      expect(jws.getPayload(keyStore), throwsA(isA<JoseException>()));
+    });
   });
 
   test('Should parse from JSON with multiple signatures (see #57)', () async {

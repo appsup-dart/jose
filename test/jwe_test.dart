@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:test/test.dart';
+import 'package:jose/src/jose.dart';
 import 'package:jose/src/jwe.dart';
 import 'package:jose/src/jwk.dart';
 
@@ -215,6 +216,22 @@ void main() {
           jwe.toCompactSerialization());
 
       expect((await jwe.getPayload(keyStore)).stringContent, payload);
+    });
+
+    test('Rejects unsupported critical header parameters', () async {
+      var builder = JsonWebEncryptionBuilder()
+        ..content = 'I am disguised'
+        ..setProtectedHeader('crit', ['urn:example:ext'])
+        ..setProtectedHeader('urn:example:ext', true);
+
+      var key = JsonWebKey.generate(builder.encryptionAlgorithm);
+      var keyStore = JsonWebKeyStore()..addKey(key);
+
+      builder.addRecipient(key, algorithm: 'dir');
+      var jwe = JsonWebEncryption.fromCompactSerialization(
+          builder.build().toCompactSerialization());
+
+      expect(jwe.getPayload(keyStore), throwsA(isA<JoseException>()));
     });
   });
   group('JWE Examples from jose4j', () {
