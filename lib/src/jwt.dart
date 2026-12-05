@@ -104,12 +104,22 @@ class JsonWebToken {
   JsonWebToken.unverified(String serialization)
       : this._fromJws(JsonWebSignature.fromCompactSerialization(serialization));
 
-  /// Decodes and verifies/decrypts a JWT string from a JWE or JWS compact
-  /// serialization
+  /// Decodes and verifies a JWT string from a JWS compact serialization
+  ///
+  /// The returned future fails with a [JoseException] when the signature
+  /// cannot be verified or when [serialization] is a JWE. A JWE is rejected
+  /// without being decrypted, as decrypting it does not tell who created it.
+  ///
+  /// To handle a JWT that is nested in a JWE, decrypt it first with
+  /// `JsonWebEncryption.getPayload` and pass the decrypted content to this
+  /// method.
   static Future<JsonWebToken> decodeAndVerify(
       String serialization, JsonWebKeyStore keyStore,
       {List<String>? allowedArguments}) async {
     var joseObject = JoseObject.fromCompactSerialization(serialization);
+    if (joseObject is! JsonWebSignature) {
+      throw JoseException('JWT is not signed');
+    }
     var content = await joseObject.getPayload(keyStore,
         allowedAlgorithms: allowedArguments);
     JsonWebTokenClaims claims;
