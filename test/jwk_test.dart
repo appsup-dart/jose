@@ -333,6 +333,41 @@ void main() {
     });
   });
 
+  group('Public key use', () {
+    var keyPair = JsonWebKey.generate('RS256').toJson();
+    var parameters = {
+      for (var name in ['kty', 'n', 'e', 'd', 'p', 'q']) name: keyPair[name]
+    };
+
+    test('A key without `use` can be used for any operation', () {
+      var key = JsonWebKey.fromJson(parameters);
+
+      for (var operation in ['sign', 'verify', 'wrapKey', 'unwrapKey']) {
+        expect(key.usableForOperation(operation), isTrue, reason: operation);
+      }
+    });
+
+    test('A key with `use` sig can only be used for signatures', () {
+      var key = JsonWebKey.fromJson({...parameters, 'use': 'sig'});
+
+      expect(key.usableForOperation('sign'), isTrue);
+      expect(key.usableForOperation('verify'), isTrue);
+      expect(key.usableForOperation('wrapKey'), isFalse);
+      expect(key.usableForOperation('unwrapKey'), isFalse);
+      expect(key.usableForOperation('encrypt'), isFalse);
+      expect(key.usableForOperation('decrypt'), isFalse);
+    });
+
+    test('A key with `use` enc cannot be used for signatures', () {
+      var key = JsonWebKey.fromJson({...parameters, 'use': 'enc'});
+
+      expect(key.usableForOperation('sign'), isFalse);
+      expect(key.usableForOperation('verify'), isFalse);
+      expect(key.usableForOperation('wrapKey'), isTrue);
+      expect(key.usableForOperation('unwrapKey'), isTrue);
+    });
+  });
+
   group('Issues', () {
     test(
         'Issue #16: _intToBase64 bug causing decryption fail when create key using exponent=65537',
