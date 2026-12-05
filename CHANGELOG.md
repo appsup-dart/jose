@@ -1,3 +1,7 @@
+## 0.3.6
+
+ - Bump "jose" to `0.3.6` to avoid false positive dependabot alerts ([#66](https://github.com/appsup-dart/jose/issues/66)).
+
 ## 0.3.5+2
 
  - **FIX**: ArgumentError.value should have both a name and message set. ([e6f71a32](https://github.com/appsup-dart/jose/commit/e6f71a322bddd61df2b6802a81e945682512aba7))
