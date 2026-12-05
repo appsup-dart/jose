@@ -106,16 +106,23 @@ class JsonWebToken {
 
   /// Decodes and verifies/decrypts a JWT string from a JWE or JWS compact
   /// serialization
+  ///
+  /// A JWT with a `crit` header parameter is rejected, unless every header
+  /// parameter that is listed as critical is also listed in
+  /// [understoodCriticalParameters]. See [JoseObject.getPayload].
   static Future<JsonWebToken> decodeAndVerify(
       String serialization, JsonWebKeyStore keyStore,
-      {List<String>? allowedArguments}) async {
+      {List<String>? allowedArguments,
+      List<String> understoodCriticalParameters = const []}) async {
     var joseObject = JoseObject.fromCompactSerialization(serialization);
     var content = await joseObject.getPayload(keyStore,
-        allowedAlgorithms: allowedArguments);
+        allowedAlgorithms: allowedArguments,
+        understoodCriticalParameters: understoodCriticalParameters);
     JsonWebTokenClaims claims;
     if (content.mediaType == 'JWT') {
       claims = (await decodeAndVerify(content.stringContent, keyStore,
-              allowedArguments: allowedArguments))
+              allowedArguments: allowedArguments,
+              understoodCriticalParameters: understoodCriticalParameters))
           .claims;
     } else {
       claims = JsonWebTokenClaims.fromJson(content.jsonContent);
@@ -132,10 +139,12 @@ class JsonWebToken {
 
   /// Attempts to verify this JWT
   Future<bool> verify(JsonWebKeyStore keyStore,
-      {List<String>? allowedArguments}) async {
+      {List<String>? allowedArguments,
+      List<String> understoodCriticalParameters = const []}) async {
     try {
       await _joseObject.getPayload(keyStore,
-          allowedAlgorithms: allowedArguments);
+          allowedAlgorithms: allowedArguments,
+          understoodCriticalParameters: understoodCriticalParameters);
       return _verified = true;
     } catch (e) {
       return _verified = false;

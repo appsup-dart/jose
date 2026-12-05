@@ -181,9 +181,13 @@ abstract class JoseObject {
         ]))));
   }
 
-  Future<bool> verify(JsonWebKeyStore keyStore) async {
+  Future<bool> verify(
+    JsonWebKeyStore keyStore, {
+    List<String> understoodCriticalParameters = const [],
+  }) async {
     try {
-      await getPayload(keyStore);
+      await getPayload(keyStore,
+          understoodCriticalParameters: understoodCriticalParameters);
       return true;
     } catch (e) {
       return false;
@@ -198,18 +202,24 @@ abstract class JoseObject {
   /// the algorithms listed in [allowedAlgorithms] for signing the payload or
   /// wrapping the key. By default, all algorithms are allowed except `none`.
   ///
-  /// Signatures and recipients with a `crit` header parameter are skipped, as
-  /// no critical extensions are supported.
+  /// Signatures and recipients with a `crit` header parameter are skipped,
+  /// unless every header parameter that is listed as critical is also listed
+  /// in [understoodCriticalParameters]. No critical extensions are supported
+  /// by this library, so the caller has to process the header parameters it
+  /// lists there itself. Their values are available in the protected header of
+  /// the returned payload.
+  ///
+  /// The `b64` header parameter (RFC 7797) cannot be handled by the caller and
+  /// is always rejected when it is listed as critical.
   Future<JosePayload> getPayload(
     JsonWebKeyStore keyStore, {
     List<String>? allowedAlgorithms,
+    List<String> understoodCriticalParameters = const [],
   }) async {
     for (var r in recipients) {
       var header = _headerFor(r);
 
-      // no extensions are supported, so anything listed as critical is not
-      // understood and must be rejected (RFC 7515 section 4.1.11)
-      if (header.toJson().containsKey('crit')) {
+      if (!_understandsCriticalParameters(r, understoodCriticalParameters)) {
         continue;
       }
 
@@ -251,6 +261,25 @@ abstract class JoseObject {
     JoseHeader header,
     JoseRecipient recipient,
   );
+
+  /// Checks the `crit` header parameter (RFC 7515 section 4.1.11)
+  bool _understandsCriticalParameters(
+      JoseRecipient recipient, List<String> understoodCriticalParameters) {
+    if (!_headerFor(recipient).toJson().containsKey('crit')) return true;
+
+    // must be integrity protected
+    var protectedHeader = _protectedHeaderFor(recipient).toJson();
+    var critical = protectedHeader['crit'];
+    if (critical is! List || critical.isEmpty) return false;
+
+    for (var name in critical) {
+      // changes the way the signature is calculated, which is not supported
+      if (name == 'b64') return false;
+      if (!understoodCriticalParameters.contains(name)) return false;
+      if (!protectedHeader.containsKey(name)) return false;
+    }
+    return true;
+  }
 
   JoseHeader _headerFor(JoseRecipient recipient) {
     return JoseHeader.fromJson(safeUnion([

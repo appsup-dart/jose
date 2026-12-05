@@ -161,6 +161,37 @@ void main() {
     expect(claims.expiry, DateTime.fromMillisecondsSinceEpoch(1300819380000));
   });
 
+  group('Critical header parameters', () {
+    var key = JsonWebKey.generate('HS256');
+    var keyStore = JsonWebKeyStore()..addKey(key);
+    var encoded = (JsonWebSignatureBuilder()
+          ..jsonContent = {'sub': 'alice'}
+          ..setProtectedHeader('crit', ['urn:example:ext'])
+          ..setProtectedHeader('urn:example:ext', true)
+          ..addRecipient(key, algorithm: 'HS256'))
+        .build()
+        .toCompactSerialization();
+
+    test('JWT is rejected when they are not understood', () async {
+      expect(JsonWebToken.decodeAndVerify(encoded, keyStore),
+          throwsA(isA<JoseException>()));
+      expect(await JsonWebToken.unverified(encoded).verify(keyStore), isFalse);
+    });
+
+    test('JWT is accepted when they are understood by the caller', () async {
+      var jwt = await JsonWebToken.decodeAndVerify(encoded, keyStore,
+          understoodCriticalParameters: ['urn:example:ext']);
+
+      expect(jwt.isVerified, isTrue);
+      expect(jwt.claims.subject, 'alice');
+
+      expect(
+          await JsonWebToken.unverified(encoded).verify(keyStore,
+              understoodCriticalParameters: ['urn:example:ext']),
+          isTrue);
+    });
+  });
+
   group('Verification key selection', () {
     test('JWT with header jwk is rejected when no matching trusted key exists',
         () async {

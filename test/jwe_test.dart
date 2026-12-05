@@ -233,6 +233,32 @@ void main() {
 
       expect(jwe.getPayload(keyStore), throwsA(isA<JoseException>()));
     });
+
+    test('Accepts critical header parameters understood by the caller',
+        () async {
+      var builder = JsonWebEncryptionBuilder()
+        ..content = 'I am disguised'
+        ..setProtectedHeader('crit', ['urn:example:ext'])
+        ..setProtectedHeader('urn:example:ext', true);
+
+      var key = JsonWebKey.generate(builder.encryptionAlgorithm);
+      var keyStore = JsonWebKeyStore()..addKey(key);
+
+      builder.addRecipient(key, algorithm: 'dir');
+      var jwe = JsonWebEncryption.fromCompactSerialization(
+          builder.build().toCompactSerialization());
+
+      expect(
+          jwe.getPayload(keyStore,
+              understoodCriticalParameters: ['urn:example:other']),
+          throwsA(isA<JoseException>()));
+
+      var payload = await jwe.getPayload(keyStore,
+          understoodCriticalParameters: ['urn:example:ext']);
+
+      expect(payload.stringContent, 'I am disguised');
+      expect(payload.protectedHeader!['urn:example:ext'], isTrue);
+    });
   });
   group('JWE Examples from jose4j', () {
     group('Example JWE Using RSAES-OAEP-256 and A128CBC-HS256', () {
