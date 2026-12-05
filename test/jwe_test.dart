@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:test/test.dart';
 import 'package:jose/src/jwe.dart';
 import 'package:jose/src/jwk.dart';
+import 'package:jose/src/util.dart';
 
 void main() {
   group('JWE Examples from RFC7516', () {
@@ -217,6 +218,96 @@ void main() {
       expect((await jwe.getPayload(keyStore)).stringContent, payload);
     });
   });
+  for (var algorithm in ['RSA1_5', 'RSA-OAEP', 'RSA-OAEP-256', 'A128KW']) {
+    group('Key encryption with $algorithm', () {
+      var key = JsonWebKey.generate(algorithm);
+
+      List<int> wrap(int keyLength) => key.wrapKey(
+          JsonWebKey.fromJson({
+            'kty': 'oct',
+            'k': encodeBase64EncodedBytes(List.filled(keyLength, 1))
+          }),
+          algorithm: algorithm);
+
+      JsonWebEncryption jweWith(List<int> encryptedKey,
+              {String encryptionAlgorithm = 'A128GCM'}) =>
+          JsonWebEncryption.fromCompactSerialization([
+            encodeBase64EncodedBytes(utf8.encode(
+                json.encode({'alg': algorithm, 'enc': encryptionAlgorithm}))),
+            encodeBase64EncodedBytes(encryptedKey),
+            encodeBase64EncodedBytes(List.filled(12, 2)),
+            encodeBase64EncodedBytes(List.filled(16, 3)),
+            encodeBase64EncodedBytes(List.filled(16, 4)),
+          ].join('.'));
+
+      String outcome(JsonWebEncryption jwe) {
+        try {
+          jwe.getPayloadFor(key, jwe.commonHeader, jwe.recipients.first);
+          return 'decrypted';
+        } catch (e) {
+          return '${e.runtimeType}: $e';
+        }
+      }
+
+      test('Decrypts with every content encryption algorithm', () async {
+        var keyStore = JsonWebKeyStore()..addKey(key);
+
+        for (var encryptionAlgorithm in [
+          'A128CBC-HS256',
+          'A192CBC-HS384',
+          'A256CBC-HS512',
+          'A128GCM',
+          'A192GCM',
+          'A256GCM',
+        ]) {
+          var builder = JsonWebEncryptionBuilder()
+            ..content = 'I am disguised'
+            ..encryptionAlgorithm = encryptionAlgorithm
+            ..addRecipient(key, algorithm: algorithm);
+          var jwe = JsonWebEncryption.fromCompactSerialization(
+              builder.build().toCompactSerialization());
+
+          expect(
+              (await jwe.getPayload(keyStore)).stringContent, 'I am disguised',
+              reason: encryptionAlgorithm);
+        }
+      });
+
+      test('An encrypted key that cannot be used fails as a wrong key does',
+          () {
+        // an encrypted key that is valid, but is not the key of the content
+        var wrongKey = outcome(jweWith(wrap(16)));
+        expect(wrongKey, isNot('decrypted'));
+
+        var encryptedKey = wrap(16);
+        var encryptedKeys = {
+          'key of a wrong size': wrap(8),
+          'changed encrypted key': [...encryptedKey]..[10] ^= 0xff,
+          'too short encrypted key': encryptedKey.sublist(1),
+          'too long encrypted key': [...encryptedKey, 0],
+          'no encrypted key': <int>[],
+        };
+
+        expect(encryptedKeys.map((k, v) => MapEntry(k, outcome(jweWith(v)))),
+            encryptedKeys.map((k, v) => MapEntry(k, wrongKey)));
+      });
+
+      test('Rejects an `enc` that is not a content encryption algorithm', () {
+        for (var encryptionAlgorithm in [
+          'RS256',
+          'HS256',
+          'RSA1_5',
+          'A128KW'
+        ]) {
+          expect(
+              outcome(
+                  jweWith(wrap(16), encryptionAlgorithm: encryptionAlgorithm)),
+              startsWith('UnsupportedError'),
+              reason: encryptionAlgorithm);
+        }
+      });
+    });
+  }
   group('JWE Examples from jose4j', () {
     group('Example JWE Using RSAES-OAEP-256 and A128CBC-HS256', () {
       _doTests(
