@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 
 import 'jose.dart';
+import 'jwa.dart';
 import 'jwk.dart';
 import 'util.dart';
 
@@ -149,7 +150,7 @@ class JsonWebEncryption extends JoseObject {
     }
     var cek = header.algorithm == 'dir'
         ? key
-        : key.unwrapKey(recipient.data, algorithm: header.algorithm);
+        : _unwrapKey(key, recipient.data, header);
 
     var uncompressed = cek.decrypt(data,
         initializationVector: initializationVector,
@@ -165,6 +166,36 @@ class JsonWebEncryption extends JoseObject {
         throw JoseException(
             'Unsupported compression algorithm ${header.compressionAlgorithm}');
     }
+  }
+
+  /// Decrypts the content encryption key
+  ///
+  /// When [encryptedKey] cannot be decrypted or does not contain a key of the
+  /// size that the content encryption algorithm requires, a random key is
+  /// returned. The content is then processed in the same way as with any other
+  /// wrong key (RFC 7516 section 11.5).
+  JsonWebKey _unwrapKey(
+      JsonWebKey key, List<int> encryptedKey, JoseHeader header) {
+    var encryptionAlgorithm =
+        JsonWebAlgorithm.getByName(header.encryptionAlgorithm);
+    if (encryptionAlgorithm.use != 'enc') {
+      throw UnsupportedError(
+          'Algorithm \'${header.encryptionAlgorithm}\' is not a content '
+          'encryption algorithm.');
+    }
+
+    // generated up front, so that a failure does not take more time
+    var randomKey = encryptionAlgorithm.generateRandomKey();
+    try {
+      var cek = key.unwrapKey(encryptedKey, algorithm: header.algorithm);
+      var keyBitLength = decodeBase64EncodedBytes(cek['k']).length * 8;
+      if (keyBitLength == encryptionAlgorithm.minKeyBitLength) {
+        return cek;
+      }
+    } catch (e) {
+      // continue with the random key
+    }
+    return randomKey;
   }
 }
 
