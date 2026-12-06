@@ -54,6 +54,10 @@ class JsonWebEncryption extends JoseObject {
       throw ArgumentError.value(serialization, 'serialization',
           'Compact serialization should have 5 parts.');
     }
+    if (parts.any((part) => part.contains('='))) {
+      throw JoseException(
+          'Compact serialization must not use base64url padding.');
+    }
     return JsonWebEncryption._(
         decodeBase64EncodedBytes(parts[3]),
         List.unmodifiable([

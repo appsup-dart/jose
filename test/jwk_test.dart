@@ -5,7 +5,10 @@ import 'package:crypto_keys/crypto_keys.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:jose/src/jose.dart';
+import 'package:jose/src/jwa.dart';
 import 'package:jose/src/jwk.dart';
+import 'package:jose/src/jws.dart';
+import 'package:jose/src/util.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -379,6 +382,77 @@ void main() {
       var publicKey = jwk.cryptoKeyPair.publicKey as RsaPublicKey;
       expect(publicKey.modulus, BigInt.parse('12345678'));
       expect(publicKey.exponent, BigInt.parse('65537'));
+    });
+  });
+
+  group('Key checks', () {
+    test('rejects a key that is too short or on the wrong curve', () {
+      var hmac = JsonWebKey.fromJson({
+        'kty': 'oct',
+        'k': encodeBase64EncodedBytes([1]),
+      });
+      expect(hmac.usableForAlgorithm('HS256'), isFalse);
+
+      var rsa = JsonWebKey.fromJson({
+        'kty': 'RSA',
+        'n': encodeBigInt(BigInt.one << 511),
+        'e': 'AQAB',
+      });
+      expect(rsa.usableForAlgorithm('RS256'), isFalse);
+
+      var ec = JsonWebKey.generate('ES384');
+      expect(ec.usableForAlgorithm('ES256'), isFalse);
+      expect(ec.usableForAlgorithm('ES384'), isTrue);
+    });
+
+    test('prints and exports a key without its private parameters', () {
+      var key = JsonWebKey.generate('RS256');
+      expect(key.toString(), isNot(contains(key['d'] as String)));
+      expect(key.toPublicJson().containsKey('d'), isFalse);
+      expect(key.toPublicJson()['n'], key['n']);
+    });
+
+    test('a header without alg does not select a key', () async {
+      var store = JsonWebKeyStore()..addKey(JsonWebKey.generate('HS256'));
+      expect(
+          await store
+              .findJsonWebKeys(JoseHeader.fromJson({}), 'verify')
+              .toList(),
+          isEmpty);
+    });
+
+    test('an unknown algorithm is reported as a JoseException', () {
+      expect(() => JsonWebAlgorithm.getByName('none-such'),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('compact serialization rejects base64url padding', () {
+      expect(() => JsonWebSignature.fromCompactSerialization('e30.e30=.e30'),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('the key set loader requires https and does not cache an error',
+        () async {
+      var calls = 0;
+      var loader = DefaultJsonWebKeySetLoader(
+        httpClient: MockClient((request) async {
+          calls++;
+          return Response('no', 500);
+        }),
+      );
+
+      await expectLater(
+          loader.readAsString(Uri.parse('http://keys.example/jwks')),
+          throwsA(isA<JoseException>()));
+      expect(calls, 0);
+
+      await expectLater(
+          loader.readAsString(Uri.parse('https://keys.example/jwks')),
+          throwsA(isA<JoseException>()));
+      await expectLater(
+          loader.readAsString(Uri.parse('https://keys.example/jwks')),
+          throwsA(isA<JoseException>()));
+      expect(calls, 2);
     });
   });
 }

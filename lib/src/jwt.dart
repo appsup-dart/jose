@@ -66,17 +66,24 @@ class JsonWebTokenClaims extends JsonObject {
       Uri? issuer,
       String? clientId}) sync* {
     final now = DateTime.now();
-    final diff = now.difference(expiry!);
-    if (diff > expiryTolerance) {
+    if (expiry == null) {
+      yield JoseException('JWT has no expiry.');
+    } else if (now.difference(expiry!) > expiryTolerance) {
       yield JoseException(
           'JWT expired. Expiry ($expiry) is more than tolerance '
           '($expiryTolerance) before now ($now)');
+    }
+    if (notBefore != null && notBefore!.difference(now) > expiryTolerance) {
+      yield JoseException(
+          'JWT is not yet valid. Not before ($notBefore) is more than '
+          'tolerance ($expiryTolerance) after now ($now)');
     }
     if (issuer != null && this.issuer != issuer) {
       yield JoseException('Issuer does not match. Expected '
           '`$issuer`, was `${this.issuer}`');
     }
-    if (clientId != null && !audience!.contains(clientId)) {
+    if (clientId != null &&
+        (audience == null || !audience!.contains(clientId))) {
       yield JoseException('Audiences does not contain clientId `$clientId`.');
     }
   }

@@ -23,6 +23,33 @@ import 'util.dart';
 class JsonWebKey extends JsonObject {
   final KeyPair _keyPair;
 
+  static const _privateParameters = {
+    'k',
+    'd',
+    'p',
+    'q',
+    'dp',
+    'dq',
+    'qi',
+    'oth',
+  };
+
+  /// The public parameters of this key.
+  ///
+  /// Private parameters (`k`, `d`, `p`, `q`, `dp`, `dq`, `qi` and `oth`) are
+  /// left out.
+  Map<String, dynamic> toPublicJson() => Map<String, dynamic>.from(toJson())
+    ..removeWhere((key, value) => _privateParameters.contains(key));
+
+  @override
+  String toString() {
+    var json = Map<String, dynamic>.from(toJson());
+    for (var name in _privateParameters) {
+      if (json.containsKey(name)) json[name] = '***';
+    }
+    return json.toString();
+  }
+
   /// Constructs a [JsonWebKey] from its JSON representation
   JsonWebKey.fromJson(Map<String, dynamic> json)
       : _keyPair = KeyPair.fromJwk(json),
@@ -356,7 +383,35 @@ class JsonWebKey extends JsonObject {
     if (this.algorithm != null && this.algorithm != algorithm) return false;
     var alg = JsonWebAlgorithm.getByName(algorithm);
 
-    return alg.type == keyType;
+    if (alg.type != keyType) return false;
+    if (alg.curve != null && this['crv'] != alg.curve) return false;
+    var minimum = alg.minKeyBitLength;
+    var length = _materialBitLength;
+    if (minimum != null && length != null && length < minimum) return false;
+    return true;
+  }
+
+  int? get _materialBitLength {
+    switch (keyType) {
+      case 'oct':
+        var k = this['k'];
+        if (k is! String) return null;
+        return decodeBase64EncodedBytes(k).length * 8;
+      case 'RSA':
+        var n = this['n'];
+        if (n is! String) return null;
+        var bytes = decodeBase64EncodedBytes(n);
+        if (bytes.isEmpty) return 0;
+        var bits = (bytes.length - 1) * 8;
+        var lead = bytes.first;
+        while (lead > 0) {
+          bits++;
+          lead >>= 1;
+        }
+        return bits;
+      default:
+        return null;
+    }
   }
 
   /// Returns true if this key can be used for the [operation]
@@ -399,7 +454,7 @@ class JsonWebKey extends JsonObject {
     if (algorithm != null) return algorithm;
 
     return JsonWebAlgorithm.find(operation: operation, keyType: keyType)
-        .firstWhereOrNull((element) => true)
+        .firstWhereOrNull((element) => usableForAlgorithm(element.name))
         ?.name;
   }
 
@@ -412,12 +467,12 @@ class JsonWebKey extends JsonObject {
       }
     }
     if (algorithm == null) {
-      throw ArgumentError('No algorithm specified');
+      throw JoseException('No algorithm specified');
     }
     var id = AlgorithmIdentifier.getByJwaName(algorithm);
 
     if (id == null) {
-      throw UnsupportedError('Algorithm with name $algorithm not found');
+      throw JoseException('Algorithm with name $algorithm not found');
     }
     return id;
   }
@@ -494,10 +549,12 @@ class JsonWebKeyStore {
       return false;
     }
 
-    return key.usableForAlgorithm(
-            operation == 'encrypt' || operation == 'decrypt'
-                ? header.encryptionAlgorithm!
-                : header.algorithm!) &&
+    var algorithm = operation == 'encrypt' || operation == 'decrypt'
+        ? header.encryptionAlgorithm
+        : header.algorithm;
+    if (algorithm == null) return false;
+
+    return key.usableForAlgorithm(algorithm) &&
         key.usableForOperation(operation);
   }
 
@@ -554,6 +611,15 @@ class DefaultJsonWebKeySetLoader extends JsonWebKeySetLoader {
   final Map<Uri, MapEntry<DateTime, String>> _cache = {};
   final Duration _cacheExpiry;
 
+  /// Allows `http` key set URLs. Defaults to false.
+  final bool allowHttp;
+
+  /// How long a key set request may take before it fails.
+  final Duration timeout;
+
+  /// The largest key set body that will be accepted.
+  final int maxBytes;
+
   /// Creates a [DefaultJsonWebKeySetLoader]
   ///
   /// A custom [httpClient] can be used for doing the http requests.
@@ -563,6 +629,9 @@ class DefaultJsonWebKeySetLoader extends JsonWebKeySetLoader {
   DefaultJsonWebKeySetLoader({
     http.Client? httpClient,
     Duration cacheExpiry = const Duration(minutes: 5),
+    this.allowHttp = false,
+    this.timeout = const Duration(seconds: 10),
+    this.maxBytes = 1024 * 1024,
   })  : _httpClient = httpClient ?? http.Client(),
         _cacheExpiry = cacheExpiry;
 
@@ -573,11 +642,25 @@ class DefaultJsonWebKeySetLoader extends JsonWebKeySetLoader {
         return uri.data!.contentAsString();
       case 'https':
       case 'http':
+        if (uri.scheme == 'http' && !allowHttp) {
+          throw JoseException('Key set URLs must use https.');
+        }
         var v = _cache[uri];
         if (v != null && v.key.isAfter(DateTime.now())) {
           return v.value;
         }
-        var r = await _httpClient.get(uri);
+        http.Response r;
+        try {
+          r = await _httpClient.get(uri).timeout(timeout);
+        } on TimeoutException {
+          throw JoseException('Timed out reading the key set.');
+        }
+        if (r.statusCode != 200) {
+          throw JoseException('Could not read the key set (${r.statusCode}).');
+        }
+        if (r.bodyBytes.length > maxBytes) {
+          throw JoseException('The key set is larger than $maxBytes bytes.');
+        }
         _cache[uri] = MapEntry(_localExpire(r), r.body);
         return r.body;
       default:

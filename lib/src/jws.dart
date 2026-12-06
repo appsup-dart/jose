@@ -18,6 +18,10 @@ class JsonWebSignature extends JoseObject {
       throw ArgumentError.value(serialization, 'serialization',
           'Compact serialization should have 3 parts.');
     }
+    if (parts.any((part) => part.contains('='))) {
+      throw JoseException(
+          'Compact serialization must not use base64url padding.');
+    }
     return JsonWebSignature._(
         decodeBase64EncodedBytes(parts[1]),
         List.unmodifiable([

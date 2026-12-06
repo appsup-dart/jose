@@ -227,6 +227,51 @@ void main() {
     });
   });
 
+  group('Claim checks', () {
+    int secondsFromNow(Duration delta) =>
+        DateTime.now().add(delta).millisecondsSinceEpoch ~/ 1000;
+
+    test('reports a missing expiry and a not-before in the future', () {
+      var claims = JsonWebTokenClaims.fromJson({
+        'nbf': secondsFromNow(const Duration(hours: 1)),
+      });
+
+      var violations = claims.validate().toList();
+
+      expect(violations.map((e) => e.toString()),
+          containsAll([contains('expiry'), contains('not yet valid')]));
+    });
+
+    test('rejects a not-before outside the tolerance', () {
+      var claims = JsonWebTokenClaims.fromJson({
+        'exp': secondsFromNow(const Duration(hours: 1)),
+        'nbf': secondsFromNow(const Duration(hours: 1)),
+      });
+
+      expect(claims.validate().map((e) => e.toString()),
+          contains(contains('not yet valid')));
+    });
+
+    test('accepts a not-before inside the tolerance', () {
+      var claims = JsonWebTokenClaims.fromJson({
+        'exp': secondsFromNow(const Duration(hours: 1)),
+        'nbf': secondsFromNow(const Duration(seconds: 10)),
+      });
+
+      expect(claims.validate(expiryTolerance: const Duration(seconds: 30)),
+          isEmpty);
+    });
+
+    test('reports a missing audience', () {
+      var claims = JsonWebTokenClaims.fromJson({
+        'exp': secondsFromNow(const Duration(hours: 1)),
+      });
+
+      expect(claims.validate(clientId: 'app').map((e) => e.toString()),
+          contains(contains('clientId')));
+    });
+  });
+
   group('Verification key selection', () {
     test('JWT with header jwk is rejected when no matching trusted key exists',
         () async {
@@ -238,7 +283,10 @@ void main() {
         'sub': 'user-2',
         'iss': 'https://trusted-issuer.example.com',
         'aud': 'my-application',
-        'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+        'exp': DateTime.now()
+                .add(const Duration(hours: 1))
+                .millisecondsSinceEpoch ~/
+            1000,
         'iat': DateTime.now().millisecondsSinceEpoch ~/ 1000,
       });
       final builder = JsonWebSignatureBuilder()
