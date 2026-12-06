@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:test/test.dart';
+import 'package:jose/src/jose.dart';
 import 'package:jose/src/jwe.dart';
 import 'package:jose/src/jwk.dart';
 import 'package:jose/src/util.dart';
@@ -216,6 +217,48 @@ void main() {
           jwe.toCompactSerialization());
 
       expect((await jwe.getPayload(keyStore)).stringContent, payload);
+    });
+
+    test('Rejects unsupported critical header parameters', () async {
+      var builder = JsonWebEncryptionBuilder()
+        ..content = 'I am disguised'
+        ..setProtectedHeader('crit', ['urn:example:ext'])
+        ..setProtectedHeader('urn:example:ext', true);
+
+      var key = JsonWebKey.generate(builder.encryptionAlgorithm);
+      var keyStore = JsonWebKeyStore()..addKey(key);
+
+      builder.addRecipient(key, algorithm: 'dir');
+      var jwe = JsonWebEncryption.fromCompactSerialization(
+          builder.build().toCompactSerialization());
+
+      expect(jwe.getPayload(keyStore), throwsA(isA<JoseException>()));
+    });
+
+    test('Accepts critical header parameters understood by the caller',
+        () async {
+      var builder = JsonWebEncryptionBuilder()
+        ..content = 'I am disguised'
+        ..setProtectedHeader('crit', ['urn:example:ext'])
+        ..setProtectedHeader('urn:example:ext', true);
+
+      var key = JsonWebKey.generate(builder.encryptionAlgorithm);
+      var keyStore = JsonWebKeyStore()..addKey(key);
+
+      builder.addRecipient(key, algorithm: 'dir');
+      var jwe = JsonWebEncryption.fromCompactSerialization(
+          builder.build().toCompactSerialization());
+
+      expect(
+          jwe.getPayload(keyStore,
+              understoodCriticalParameters: ['urn:example:other']),
+          throwsA(isA<JoseException>()));
+
+      var payload = await jwe.getPayload(keyStore,
+          understoodCriticalParameters: ['urn:example:ext']);
+
+      expect(payload.stringContent, 'I am disguised');
+      expect(payload.protectedHeader!['urn:example:ext'], isTrue);
     });
   });
   for (var algorithm in ['RSA1_5', 'RSA-OAEP', 'RSA-OAEP-256', 'A128KW']) {

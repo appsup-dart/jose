@@ -217,6 +217,146 @@ void main() {
               .stringContent,
           payload);
     });
+
+    test('Rejects unsupported critical header parameters', () async {
+      var builder = JsonWebSignatureBuilder()
+        ..content = 'I am disguised'
+        ..setProtectedHeader('crit', ['urn:example:ext'])
+        ..setProtectedHeader('urn:example:ext', true);
+
+      var key = JsonWebKey.generate('HS256');
+      var keyStore = JsonWebKeyStore()..addKey(key);
+
+      builder.addRecipient(key, algorithm: 'HS256');
+      var jws = JsonWebSignature.fromCompactSerialization(
+          builder.build().toCompactSerialization());
+
+      expect(jws.getPayload(keyStore), throwsA(isA<JoseException>()));
+    });
+  });
+
+  group('Critical header parameters understood by the caller', () {
+    var key = JsonWebKey.generate('HS256');
+    var keyStore = JsonWebKeyStore()..addKey(key);
+
+    String sign(Map<String, dynamic> protectedHeader) {
+      var builder = JsonWebSignatureBuilder()..content = 'I am disguised';
+      protectedHeader.forEach(builder.setProtectedHeader);
+      builder.addRecipient(key, algorithm: 'HS256');
+      return builder.build().toCompactSerialization();
+    }
+
+    Future<JosePayload> getPayload(Map<String, dynamic> protectedHeader,
+        List<String> understoodCriticalParameters) {
+      return JsonWebSignature.fromCompactSerialization(sign(protectedHeader))
+          .getPayload(keyStore,
+              understoodCriticalParameters: understoodCriticalParameters);
+    }
+
+    test('Accepted when all of them are understood', () async {
+      var payload = await getPayload({
+        'crit': ['urn:example:a', 'urn:example:b'],
+        'urn:example:a': 1,
+        'urn:example:b': 2,
+      }, [
+        'urn:example:a',
+        'urn:example:b',
+        'urn:example:c'
+      ]);
+
+      expect(payload.stringContent, 'I am disguised');
+      expect(payload.protectedHeader!['urn:example:a'], 1);
+      expect(payload.protectedHeader!['urn:example:b'], 2);
+    });
+
+    test('Accepted by `verify`', () async {
+      var jws = JsonWebSignature.fromCompactSerialization(sign({
+        'crit': ['urn:example:a'],
+        'urn:example:a': 1,
+      }));
+
+      expect(await jws.verify(keyStore), isFalse);
+      expect(
+          await jws.verify(keyStore,
+              understoodCriticalParameters: ['urn:example:a']),
+          isTrue);
+    });
+
+    test('Rejected when one of them is not understood', () {
+      expect(
+          getPayload({
+            'crit': ['urn:example:a', 'urn:example:b'],
+            'urn:example:a': 1,
+            'urn:example:b': 2,
+          }, [
+            'urn:example:a'
+          ]),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('Rejected when one of them is not in the protected header', () {
+      expect(
+          getPayload({
+            'crit': ['urn:example:a']
+          }, [
+            'urn:example:a'
+          ]),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('Rejected when `crit` is not a list of names', () {
+      for (var critical in [
+        [],
+        'urn:example:a',
+        [1],
+        [
+          'urn:example:a',
+          {'urn:example:a': 1}
+        ]
+      ]) {
+        expect(
+            getPayload(
+                {'crit': critical, 'urn:example:a': 1}, ['urn:example:a', '1']),
+            throwsA(isA<JoseException>()),
+            reason: '$critical');
+      }
+    });
+
+    test('Rejected when `crit` is not integrity protected', () async {
+      var parts = sign({}).split('.');
+      JsonWebSignature jws(Map<String, dynamic> unprotectedHeader) =>
+          JsonWebSignature.fromJson({
+            'protected': parts[0],
+            'header': unprotectedHeader,
+            'payload': parts[1],
+            'signature': parts[2],
+          });
+
+      expect(
+          (await jws({'urn:example:a': 1}).getPayload(keyStore)).stringContent,
+          'I am disguised');
+      expect(
+          jws({
+            'crit': ['urn:example:a'],
+            'urn:example:a': 1
+          }).getPayload(keyStore,
+              understoodCriticalParameters: ['urn:example:a']),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('Rejected when `b64` is critical', () {
+      for (var b64 in [true, false]) {
+        expect(
+            getPayload({
+              'crit': ['b64'],
+              'b64': b64
+            }, [
+              'b64'
+            ]),
+            throwsA(isA<JoseException>()),
+            reason: 'b64: $b64');
+      }
+    });
   });
 
   test('Should parse from JSON with multiple signatures (see #57)', () async {
