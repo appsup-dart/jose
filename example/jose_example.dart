@@ -223,8 +223,8 @@ Future<void> example5() async {
   var verified = await jwt.verify(keyStore);
   print('verified: $verified');
 
-  // alternatively, create and verify the JsonWebToken together, this is also
-  // applicable for JWT inside JWE
+  // alternatively, decode and verify the JsonWebToken together. A JWT inside
+  // a JWE has to be decrypted first with JsonWebEncryption.getPayload
   jwt = await JsonWebToken.decodeAndVerify(encoded, keyStore);
 
   // validate the claims

@@ -371,6 +371,14 @@ class JsonWebKey extends JsonObject {
       return false;
     }
 
+    var isSignatureOperation = operation == 'sign' || operation == 'verify';
+    switch (publicKeyUse) {
+      case 'sig':
+        if (!isSignatureOperation) return false;
+      case 'enc':
+        if (isSignatureOperation) return false;
+    }
+
     switch (operation) {
       case 'sign':
       case 'unwrapKey':

@@ -1,4 +1,5 @@
 import 'package:jose/src/jose.dart';
+import 'package:jose/src/jwe.dart';
 import 'package:jose/src/jwk.dart';
 import 'package:jose/src/jwt.dart';
 import 'package:jose/src/jws.dart';
@@ -116,9 +117,12 @@ void main() {
           false);
     });
     group('Example Encrypted JWT', () {
-      doTests(
-          {'iss': 'joe', 'exp': 1300819380, 'http://example.com/is_root': true},
-          'eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.'
+      var payload = {
+        'iss': 'joe',
+        'exp': 1300819380,
+        'http://example.com/is_root': true
+      };
+      var encoded = 'eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.'
           'QR1Owv2ug2WyPBnbQrRARTeEk9kDO2w8qDcjiHnSJflSdv1iNqhWXaKH4MqAkQtM'
           'oNfABIPJaZm0HaA415sv3aeuBWnD8J-Ui7Ah6cWafs3ZwwFKDFUUsWHSK-IPKxLG'
           'TkND09XyjORj_CHAgOPJ-Sd8ONQRnJvWn_hXV1BNMHzUjPyYwEsRhDhzjAD26ima'
@@ -128,11 +132,25 @@ void main() {
           'AxY8DCtDaGlsbGljb3RoZQ.'
           'MKOle7UQrG6nSxTLX6Mqwt0orbHvAKeWnDYvpIAeZ72deHxz3roJDXQyhxx0wKaM'
           'HDjUEOKIwrtkHthpqEanSBNYHZgmNOV7sln1Eu9g3J8.'
-          'fiK51VwhsxJ-siBMR-YFiA');
+          'fiK51VwhsxJ-siBMR-YFiA';
+
+      test('decrypt', () async {
+        var jwe = JsonWebEncryption.fromCompactSerialization(encoded);
+
+        expect((await jwe.getPayload(context)).jsonContent, payload);
+      });
+      test('is not verified, as it is not signed', () {
+        expect(JsonWebToken.decodeAndVerify(encoded, context),
+            throwsA(isA<JoseException>()));
+      });
     });
     group('Example Nested JWT', () {
-      doTests(
-          {'iss': 'joe', 'exp': 1300819380, 'http://example.com/is_root': true},
+      var payload = {
+        'iss': 'joe',
+        'exp': 1300819380,
+        'http://example.com/is_root': true
+      };
+      var encoded =
           'eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2IiwiY3R5IjoiSldU'
           'In0.'
           'g_hEwksO1Ax8Qn7HoN-BVeBoa8FXe0kpyk_XdcSmxvcM5_P296JXXtoHISr_DD_M'
@@ -152,7 +170,24 @@ void main() {
           'l8jdhehdccnRMIwAmU1n7SPkmhIl1HlSOpvcvDfhUN5wuqU955vOBvfkBOh5A11U'
           'zBuo2WlgZ6hYi9-e3w29bR0C2-pp3jbqxEDw3iWaf2dc5b-LnR0FEYXvI_tYk5rd'
           '_J9N0mg0tQ6RbpxNEMNoA9QWk5lgdPvbh9BaO195abQ.'
-          'AVO9iT5AV4CzvDJCdhSFlQ');
+          'AVO9iT5AV4CzvDJCdhSFlQ';
+
+      test('decrypt and verify', () async {
+        var jwe = JsonWebEncryption.fromCompactSerialization(encoded);
+        var content = await jwe.getPayload(context);
+
+        expect(content.mediaType, 'JWT');
+
+        var jwt =
+            await JsonWebToken.decodeAndVerify(content.stringContent, context);
+
+        expect(jwt.isVerified, isTrue);
+        expect(jwt.claims.toJson(), payload);
+      });
+      test('is not verified without decrypting it first', () {
+        expect(JsonWebToken.decodeAndVerify(encoded, context),
+            throwsA(isA<JoseException>()));
+      });
     });
   });
 
@@ -193,6 +228,110 @@ void main() {
     });
   });
 
+  group('JWT inside JWE', () {
+    var claims = {
+      'iss': 'https://issuer.example',
+      'sub': 'alice',
+      'exp': 1300819380
+    };
+
+    test('JWT encrypted to a public key is not verified', () {
+      var keyPair = JsonWebKey.generate('RS256').toJson();
+      var privateKey = JsonWebKey.fromJson({
+        for (var name in ['kty', 'n', 'e', 'd', 'p', 'q']) name: keyPair[name]
+      });
+      var publicKey = JsonWebKey.fromJson({
+        for (var name in ['kty', 'n', 'e']) name: keyPair[name]
+      });
+
+      var builder = JsonWebEncryptionBuilder()
+        ..jsonContent = claims
+        ..addRecipient(publicKey, algorithm: 'RSA-OAEP');
+
+      expect(
+          JsonWebToken.decodeAndVerify(builder.build().toCompactSerialization(),
+              JsonWebKeyStore()..addKey(privateKey)),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('JWT encrypted with a symmetric key is not verified', () {
+      var builder = JsonWebEncryptionBuilder()..jsonContent = claims;
+      var key = JsonWebKey.generate(builder.encryptionAlgorithm);
+      builder.addRecipient(key, algorithm: 'dir');
+
+      expect(
+          JsonWebToken.decodeAndVerify(builder.build().toCompactSerialization(),
+              JsonWebKeyStore()..addKey(key)),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('Signed JWT nested in a JWE is verified after decrypting it',
+        () async {
+      var signingKey = JsonWebKey.generate('HS256');
+      var jws = (JsonWebSignatureBuilder()
+            ..jsonContent = claims
+            ..addRecipient(signingKey, algorithm: 'HS256'))
+          .build();
+
+      var builder = JsonWebEncryptionBuilder()
+        ..content = jws.toCompactSerialization()
+        ..mediaType = 'JWT';
+      var encryptionKey = JsonWebKey.generate(builder.encryptionAlgorithm);
+      builder.addRecipient(encryptionKey, algorithm: 'dir');
+      var encoded = builder.build().toCompactSerialization();
+
+      var keyStore = JsonWebKeyStore()
+        ..addKey(signingKey)
+        ..addKey(encryptionKey);
+
+      expect(JsonWebToken.decodeAndVerify(encoded, keyStore),
+          throwsA(isA<JoseException>()));
+
+      var content = await JsonWebEncryption.fromCompactSerialization(encoded)
+          .getPayload(keyStore);
+      var jwt =
+          await JsonWebToken.decodeAndVerify(content.stringContent, keyStore);
+
+      expect(jwt.isVerified, isTrue);
+      expect(jwt.claims.toJson(), claims);
+    });
+
+    test('Encrypted JWT nested in a signed JWT is not verified', () {
+      var builder = JsonWebEncryptionBuilder()..jsonContent = claims;
+      var encryptionKey = JsonWebKey.generate(builder.encryptionAlgorithm);
+      builder.addRecipient(encryptionKey, algorithm: 'dir');
+
+      var signingKey = JsonWebKey.generate('HS256');
+      var jws = (JsonWebSignatureBuilder()
+            ..content = builder.build().toCompactSerialization()
+            ..mediaType = 'JWT'
+            ..addRecipient(signingKey, algorithm: 'HS256'))
+          .build();
+
+      expect(
+          JsonWebToken.decodeAndVerify(
+              jws.toCompactSerialization(),
+              JsonWebKeyStore()
+                ..addKey(signingKey)
+                ..addKey(encryptionKey)),
+          throwsA(isA<JoseException>()));
+    });
+
+    test('A JWE is rejected without looking up a key', () async {
+      var builder = JsonWebEncryptionBuilder()..jsonContent = claims;
+      var key = JsonWebKey.generate(builder.encryptionAlgorithm);
+      builder.addRecipient(key, algorithm: 'dir');
+
+      var keyStore = _RecordingKeyStore()..addKey(key);
+
+      await expectLater(
+          JsonWebToken.decodeAndVerify(
+              builder.build().toCompactSerialization(), keyStore),
+          throwsA(isA<JoseException>()));
+      expect(keyStore.lookups, 0);
+    });
+  });
+
   group('JWT with ES256K signature', () {
     test('JWT with ES256K signature', () async {
       var key = JsonWebKey.fromJson({
@@ -211,4 +350,14 @@ void main() {
       expect(verified, true);
     });
   });
+}
+
+class _RecordingKeyStore extends JsonWebKeyStore {
+  int lookups = 0;
+
+  @override
+  Stream<JsonWebKey?> findJsonWebKeys(JoseHeader header, String operation) {
+    lookups++;
+    return super.findJsonWebKeys(header, operation);
+  }
 }
