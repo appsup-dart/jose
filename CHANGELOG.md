@@ -1,3 +1,13 @@
+## 0.3.7
+
+ - **FIX**: require crypto_keys 0.3.2. ([128c35cd](https://github.com/appsup-dart/jose/commit/128c35cd0b3762fac0482d122b6f89bc93e54d2e))
+ - **FIX**: check claims, key sizes and key set responses. ([a4853699](https://github.com/appsup-dart/jose/commit/a4853699e6c0b3106e31e92b3ec90748fa425724))
+ - **FIX**: use a random content encryption key when the encrypted key of a JWE is invalid. ([e7213ef5](https://github.com/appsup-dart/jose/commit/e7213ef577e7c8be5f3f68d08028da7ba4cdb783))
+ - **FIX**: apply the `use` parameter of a JWK that has no `alg`. ([796c7663](https://github.com/appsup-dart/jose/commit/796c76633aed1859c5c0ed671aa20190305ad8c1))
+ - **FIX**: only accept a JWS in JsonWebToken.decodeAndVerify. ([ef4fbd23](https://github.com/appsup-dart/jose/commit/ef4fbd23c4a0ebc208432e4a1c91a5f48b3cfdf5))
+ - **FIX**: reject signatures and recipients with a `crit` header parameter. ([9be489f1](https://github.com/appsup-dart/jose/commit/9be489f1087609bd2dcf1be5c86849ac59748f3a))
+ - **FEAT**: add `understoodCriticalParameters` to accept critical header parameters. ([dba85631](https://github.com/appsup-dart/jose/commit/dba856318c5afe91c3efc46e1e44108068368655))
+
 ## 0.3.6
 
  - Bump "jose" to `0.3.6` to avoid false positive dependabot alerts ([#66](https://github.com/appsup-dart/jose/issues/66)).
