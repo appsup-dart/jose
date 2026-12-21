@@ -218,6 +218,23 @@ void main() {
           payload);
     });
 
+    test('Does not fall back to `none` when the key cannot sign', () {
+      var rsa = JsonWebKey.generate('RS256');
+      var keys = {
+        'short secret': JsonWebKey.symmetric(key: BigInt.one << 152),
+        'public key':
+            JsonWebKey.fromCryptoKeys(publicKey: rsa.cryptoKeyPair.publicKey),
+      };
+
+      keys.forEach((name, key) {
+        var builder = JsonWebSignatureBuilder()
+          ..content = 'I am signed'
+          ..addRecipient(key);
+
+        expect(builder.build, throwsA(isA<JoseException>()), reason: name);
+      });
+    });
+
     test('Rejects unsupported critical header parameters', () async {
       var builder = JsonWebSignatureBuilder()
         ..content = 'I am disguised'
