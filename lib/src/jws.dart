@@ -122,7 +122,10 @@ class _JwsRecipient extends JoseRecipient {
     var encodedPayload = encodeBase64EncodedBytes(payload);
 
     // Assemble the unprotected header
-    algorithm ??= key?.algorithmForOperation('sign') ?? 'none';
+    algorithm ??= key == null ? 'none' : key.algorithmForOperation('sign');
+    if (algorithm == null) {
+      throw JoseException('The key cannot be used for signing.');
+    }
     var unprotectedHeaderParams = <String, dynamic>{'alg': algorithm};
     if (key?.keyId != null) {
       unprotectedHeaderParams['kid'] = key!.keyId;
